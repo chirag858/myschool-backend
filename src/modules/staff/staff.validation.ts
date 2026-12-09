@@ -1,18 +1,20 @@
 import { z } from 'zod';
 
-import { STAFF_ROLES } from '../user/roles';
+import { STAFF_LOGIN_ROLES } from '../user/roles';
 
 export const idParam = z.object({ id: z.string().regex(/^[0-9a-fA-F]{24}$/, 'Invalid id') });
 
-const staffRole = z.enum(STAFF_ROLES as [string, ...string[]]);
+const staffLoginRole = z.enum(STAFF_LOGIN_ROLES as [string, ...string[]]);
 export const createCredentialsSchema = z.object({
-  role: staffRole,
-  email: z.string().email('Enter a valid email'),
+  role: staffLoginRole,
+  // Optional: mobile-app staff (drivers) sign in with their mobile number,
+  // so a login can be created without an email.
+  email: z.string().email('Enter a valid email').optional().or(z.literal('')),
   username: z.string().trim().min(3).max(40).regex(/^[a-z0-9._-]+$/i, 'Only letters, numbers, dots, underscores, hyphens').optional(),
   password: z.string().min(6).optional(),
 });
 export const updateCredentialsSchema = z.object({
-  role: staffRole.optional(),
+  role: staffLoginRole.optional(),
   active: z.boolean().optional(),
   coordinatorTitle: z.string().trim().max(60).optional(),
 });
@@ -84,10 +86,18 @@ const deductionAdjustment = z.object({
 
 const qualificationItem = z.object({
   id: z.string(),
-  degree: z.string().min(1).max(150),
-  institution: z.string().min(1).max(150),
-  yearOfPassing: z.coerce.number().int().min(1950).max(2100),
-  grade: z.string().min(1).max(20),
+  // Academic fields optional — transport/support staff may carry only a
+  // licence number instead of a degree.
+  degree: z.string().max(150).optional().default(''),
+  institution: z.string().max(150).optional().default(''),
+  // Optional: a non-academic row (e.g. a driver's licence) may omit the year.
+  // Blank/zero is normalised to undefined rather than failing the range check.
+  yearOfPassing: z.preprocess((v) => {
+    const n = typeof v === 'string' ? Number(v) : v;
+    return typeof n === 'number' && n >= 1950 && n <= 2100 ? n : undefined;
+  }, z.number().int().min(1950).max(2100).optional()),
+  grade: z.string().max(20).optional().default(''),
+  licenseNumber: z.string().max(40).optional(),
   certificateFileName: z.string().optional(),
 });
 

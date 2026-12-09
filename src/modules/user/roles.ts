@@ -25,5 +25,10 @@ export const STAFF_ROLES: readonly UserRole[] = [
   'school_admin', 'principal', 'coordinator', 'accountant', 'teacher', 'receptionist', 'gate_manager',
 ];
 
+/** Roles a staff login can be created with. Superset of `STAFF_ROLES`: adds
+ *  `driver`, who needs a mobile-app login for live location tracking but is
+ *  intentionally left out of the staff-count aggregations above. */
+export const STAFF_LOGIN_ROLES: readonly UserRole[] = [...STAFF_ROLES, 'driver'];
+
 /** Roles allowed to manage academic master data. */
 export const ACADEMIC_ADMIN_ROLES: readonly UserRole[] = ['school_admin', 'principal', 'coordinator'];

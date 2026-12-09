@@ -248,15 +248,24 @@ export const staffService = {
   async createCredentials(
     schoolId: string,
     staffId: string,
-    payload: { role: string; email: string; username?: string; password?: string },
+    payload: { role: string; email?: string; username?: string; password?: string },
   ) {
     const staff = await StaffModel.findOne({ _id: staffId, schoolId });
     if (!staff) throw ApiError.notFound('Staff not found');
     if (staff.userId) throw ApiError.conflict('This staff member already has a login');
 
-    const email = payload.email.toLowerCase();
-    const username = (payload.username ?? email).toLowerCase();
-    const existing = await UserModel.findOne({ schoolId, $or: [{ email }, { username }] }).lean();
+    // Email is optional (mobile-app staff such as drivers sign in by mobile).
+    // The login key is the username: use the given one, else the email local
+    // part, else the staff mobile number.
+    const email = payload.email?.trim().toLowerCase() || undefined;
+    const username = (payload.username || email || staff.mobile || '').toLowerCase();
+    if (!username) {
+      throw ApiError.badRequest('A username, email, or mobile number is required to create a login');
+    }
+
+    const orConditions: Record<string, string>[] = [{ username }];
+    if (email) orConditions.push({ email });
+    const existing = await UserModel.findOne({ schoolId, $or: orConditions }).lean();
     if (existing) throw ApiError.conflict('A login with this email or username already exists');
 
     const generated = !payload.password;
@@ -265,7 +274,7 @@ export const staffService = {
     const user = await UserModel.create({
       name: staff.name,
       username,
-      email,
+      ...(email ? { email } : {}),
       mobile: staff.mobile,
       role: payload.role,
       passwordHash,
@@ -275,7 +284,7 @@ export const staffService = {
     staff.userId = user._id;
     await staff.save();
 
-    if (generated) {
+    if (generated && email) {
       await emailStaffCredentials(schoolId, email, { name: staff.name, username, tempPassword, kind: 'created' });
     }
 

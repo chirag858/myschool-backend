@@ -322,6 +322,24 @@ describe('Staff login credentials API', () => {
     expect(login.status).toBe(200);
   });
 
+  it('creates a driver login with no email (username falls back to mobile) and authenticates', async () => {
+    const create = await request(app)
+      .post(`/api/staff/${staffId}/credentials`)
+      .set(auth(admin))
+      .send({ role: 'driver' });
+    expect(create.status).toBe(201);
+    expect(create.body).toMatchObject({ hasLogin: true, role: 'driver', active: true });
+    expect(create.body.email).toBeFalsy();
+    const username = create.body.username as string;
+    expect(username.length).toBeGreaterThan(0);
+    expect(create.body.tempPassword.length).toBeGreaterThan(0);
+
+    const login = await request(app)
+      .post('/api/auth/login')
+      .send({ username, password: create.body.tempPassword, captcha: 'x', schoolCode: 'MSC' });
+    expect(login.status).toBe(200);
+  });
+
   it('rejects a role outside STAFF_ROLES and a duplicate email/username', async () => {
     expect(
       (
