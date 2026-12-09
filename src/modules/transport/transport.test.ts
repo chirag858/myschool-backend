@@ -131,6 +131,48 @@ describe('Transport API', () => {
     expect(del.body.success).toBe(true);
   });
 
+  it('driver-logins: lists role=driver staff accounts, forbids non-admin', async () => {
+    const res = await request(app).get('/api/transport/drivers/logins').set(auth(admin));
+    expect(res.status).toBe(200);
+    expect(Array.isArray(res.body)).toBe(true);
+    const seeded = res.body.find((d: { name: string }) => d.name === 'Driver Demo');
+    expect(seeded).toMatchObject({ userId: expect.any(String), name: 'Driver Demo' });
+    // No secret fields leak through.
+    expect(seeded.passwordHash).toBeUndefined();
+
+    const acc = await token('accountant');
+    expect((await request(app).get('/api/transport/drivers/logins').set(auth(acc))).status).toBe(403);
+  });
+
+  it('linking a driver login to a bus detaches it from any other bus (one driver = one bus)', async () => {
+    const logins = await request(app).get('/api/transport/drivers/logins').set(auth(admin));
+    const driverUserId = logins.body[0].userId as string;
+
+    // Seeded bus PB-11-AB-1234 already owns this driver login.
+    const vehicles = await request(app).get('/api/transport/vehicles').set(auth(admin));
+    const seededBusId = vehicles.body.find((v: { registrationNumber: string }) => v.registrationNumber === 'PB-11-AB-1234').id;
+    expect((await request(app).get(`/api/transport/vehicles/${seededBusId}`).set(auth(admin))).body.driverUserId).toBe(driverUserId);
+
+    // New bus, assign the same login.
+    const create = await request(app)
+      .post('/api/transport/vehicles')
+      .set(auth(admin))
+      .send({ registrationNumber: 'PB-11-NEW-0001', vehicleType: 'bus', seatingCapacity: 20 });
+    const newBusId = create.body.id as string;
+    const upd = await request(app).put(`/api/transport/vehicles/${newBusId}`).set(auth(admin)).send({ driverUserId });
+    expect(upd.status).toBe(200);
+    expect(upd.body.driverUserId).toBe(driverUserId);
+
+    // The seeded bus lost the link — otherwise the mobile app would resolve two buses.
+    const seededAfter = await request(app).get(`/api/transport/vehicles/${seededBusId}`).set(auth(admin));
+    expect(seededAfter.body.driverUserId).toBeUndefined();
+
+    // Unassigning clears the field.
+    const cleared = await request(app).put(`/api/transport/vehicles/${newBusId}`).set(auth(admin)).send({ driverUserId: '' });
+    expect(cleared.status).toBe(200);
+    expect(cleared.body.driverUserId).toBeUndefined();
+  });
+
   it('GET /students/:id/transport resolves route + driver + vehicle', async () => {
     const list = await request(app).get('/api/transport/students').set(auth(admin));
     const studentId = list.body[0].studentId;

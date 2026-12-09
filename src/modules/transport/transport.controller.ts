@@ -42,6 +42,9 @@ export const transportController = {
   async getDrivers(req: Request, res: Response) {
     send(res, await transportService.getDrivers(schoolId(req)));
   },
+  async getDriverLogins(req: Request, res: Response) {
+    send(res, await transportService.listDriverLogins(schoolId(req)));
+  },
   async createDriver(req: Request, res: Response) {
     created(res, await transportService.createDriver(schoolId(req), req.body));
   },

@@ -48,6 +48,7 @@ transportRoutes.put('/vehicles/:id', adminOnly, validate({ params: idParam, body
 transportRoutes.patch('/vehicles/:id/status', adminOnly, validate({ params: idParam, body: statusSchema }), asyncHandler(transportController.changeVehicleStatus));
 
 transportRoutes.get('/drivers', routesReaders, asyncHandler(transportController.getDrivers));
+transportRoutes.get('/drivers/logins', adminOnly, asyncHandler(transportController.getDriverLogins));
 transportRoutes.post('/drivers', adminOnly, validate({ body: createDriverSchema }), asyncHandler(transportController.createDriver));
 transportRoutes.put('/drivers/:id', adminOnly, validate({ params: idParam, body: updateDriverSchema }), asyncHandler(transportController.updateDriver));
 

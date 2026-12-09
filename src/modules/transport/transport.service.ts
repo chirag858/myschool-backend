@@ -1,5 +1,6 @@
 import { ApiError } from '../../lib/api-error';
 import { StudentModel } from '../students/student.model';
+import { UserModel } from '../user/user.model';
 import {
   DriverModel,
   RouteModel,
@@ -8,6 +9,32 @@ import {
 } from './transport.models';
 
 type Doc = Record<string, unknown> & { _id: unknown };
+
+/**
+ * A bus is the entity the mobile driver app is built on: it finds "my bus" by
+ * `Vehicle.driverUserId === loggedInUser._id`. A driver login must therefore
+ * map to at most one bus. When a vehicle payload sets `driverUserId`, detach
+ * that login from any other bus first so the mobile app never sees two. An
+ * empty string means "unassign" and is turned into an `$unset`.
+ */
+async function applyDriverLink(
+  schoolId: string,
+  payload: Record<string, unknown>,
+  keepVehicleId?: string,
+): Promise<void> {
+  if (!('driverUserId' in payload)) return;
+  const value = payload.driverUserId;
+  if (typeof value === 'string' && value.trim()) {
+    await VehicleModel.updateMany(
+      {
+        schoolId,
+        driverUserId: value,
+        ...(keepVehicleId ? { _id: { $ne: keepVehicleId } } : {}),
+      },
+      { $unset: { driverUserId: '' } },
+    );
+  }
+}
 
 /** Strip mongo internals, expose `_id` as `id`. */
 function dto(d: Doc): Record<string, unknown> {
@@ -65,13 +92,37 @@ export const transportService = {
     return dto(d);
   },
   async createVehicle(schoolId: string, payload: Record<string, unknown>) {
+    await applyDriverLink(schoolId, payload);
     const doc = await VehicleModel.create({ schoolId, ...payload });
     return dto(doc.toObject());
   },
   async updateVehicle(schoolId: string, id: string, payload: Record<string, unknown>) {
-    const doc = await VehicleModel.findOneAndUpdate({ _id: id, schoolId }, { $set: payload }, { new: true });
+    await applyDriverLink(schoolId, payload, id);
+    // An empty driverUserId means "unassign" — unset it rather than storing ''.
+    const empty = 'driverUserId' in payload && !String(payload.driverUserId ?? '').trim();
+    const { driverUserId: _omit, ...rest } = payload;
+    const update = empty
+      ? { $set: rest, $unset: { driverUserId: '' } }
+      : { $set: payload };
+    const doc = await VehicleModel.findOneAndUpdate({ _id: id, schoolId }, update, { new: true });
     if (!doc) throw ApiError.notFound('Vehicle not found');
     return dto(doc.toObject());
+  },
+  /**
+   * Staff logins created with role `driver` — the accounts a bus can be linked
+   * to for mobile live-location tracking. Shape matches the web transport
+   * seam (`{ userId, name, mobile }`); never exposes any secret field.
+   */
+  async listDriverLogins(schoolId: string) {
+    const docs = await UserModel.find({ schoolId, role: 'driver' })
+      .select('_id name mobile')
+      .sort({ name: 1 })
+      .lean();
+    return docs.map((d) => ({
+      userId: String(d._id),
+      name: (d as { name?: string }).name ?? '',
+      mobile: (d as { mobile?: string }).mobile ?? '',
+    }));
   },
   async changeVehicleStatus(schoolId: string, id: string, status: string) {
     const doc = await VehicleModel.findOneAndUpdate({ _id: id, schoolId }, { status }, { new: true });
