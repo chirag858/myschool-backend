@@ -69,6 +69,18 @@ name = **Events**. One Events tile + one Syllabus tile.
     NEW_PASSWORD='<chosen>' npm run set:platform-password -- --username support
   Then log in on live with username superadmin / support, school-code field BLANK.
 
+## Client ask 3 (WhatsApp 2026-12-23): "Both logins not working on erp.mysmartcampus.in" (FIXED)
+- Root cause = CORS, NOT password. erp.mysmartcampus.in (custom Vercel domain) was NOT in
+  backend CORS_ORIGIN. app.ts wildcard `*` matches ONE host label only, so `https://*.vercel.app`
+  does not cover the custom domain. Login POST ran server-side (200 in pm2 log) but browser
+  dropped the response (no Access-Control-Allow-Origin header) => client saw "not working".
+- Verified: OPTIONS preflight for Origin https://erp.mysmartcampus.in returned 200 with NO
+  ACAO header; https://mysmartcampus.in returned 204 WITH header.
+- Fix applied on VPS .env (backup .env.bak.<ts> kept): added https://erp.mysmartcampus.in to
+  CORS_ORIGIN (before the *.vercel.app entry), `pm2 restart msc-backend --update-env`.
+  Re-check: preflight now 204 + Access-Control-Allow-Origin: https://erp.mysmartcampus.in + credentials true.
+- NOTE: VPS .env edit only; src/config/env.ts default + code unchanged (CORS read from env).
+
 ## Endpoint contract (responses use `id`, not `_id` — mobile + new web seams authored here)
 - Staff events: `GET /api/events` {rows:[{id,title,description,eventDate,classKeys,coverUrl,photoCount,createdBy,createdAt}]},
   `POST /api/events`, `POST /api/events/upload-photo` (multipart file)→{url,key}, `GET/PATCH/DELETE /api/events/:id`,
@@ -76,6 +88,27 @@ name = **Events**. One Events tile + one Syllabus tile.
 - Staff syllabus: `GET /api/syllabus` {rows:[{id,title,classKey,subject,term,fileUrl,fileName,createdBy,createdAt}]},
   `POST /api/syllabus`, `POST /api/syllabus/upload-file` (multipart)→{url,key,fileName}, `PATCH/DELETE /api/syllabus/:id`.
 - Parent: `GET /api/parent/events?childId=`, `GET /api/parent/events/:id?childId=`, `GET /api/parent/syllabus?childId=`.
+
+## Client ask 4 (WhatsApp 2026-12-23): support login cannot add new schools — give support_engineer full super_admin school-management parity (DONE, pending deploy)
+- Root cause (3 gates): backend school.routes.ts `writeOnly = requireRole('super_admin')`;
+  web create-school-page ProtectedRoute super_admin-only; web schools-list-page
+  `impersonateOnly = currentUser?.role === 'support_engineer'` hid Add/bulk/row actions.
+- Fix:
+  - backend `school.routes.ts`: `writeOnly = requireRole('super_admin','support_engineer')`
+    + doc-comment rewrite. Controller does not tenant-scope, PLATFORM_ROLES has
+    support_engineer, tenantFilter not called here, so no 403. school.test.ts test
+    updated: support_engineer now gets 201 on POST /schools + 200 on dashboard/stats
+    (was asserting 403). 16/16 school tests pass, tsc clean.
+  - web `create-school-page.tsx`: ProtectedRoute allowedRoles += 'support_engineer'.
+  - web `schools-list-page.tsx`: `const impersonateOnly = false;` (Add button, bulk,
+    checkboxes, full row actions now show for support; impersonate still available).
+  - web `sidebar-config.ts`: new `support-schools-create` entry (href
+    /super-admin/schools/create, icon plus, roles ['support_engineer']) after
+    support-schools. i18n `sidebar.supportEngineer.addSchool` added to en/hi/pa.
+  - web type-check clean, lint clean on the 3 edited files.
+- PENDING: commit+push both repos (vishu_dev); web merge vishu_dev->main for Vercel;
+  deploy backend school.routes.ts to VPS (rsync/scp src file + rebuild dist / pm2 restart,
+  VPS not a git checkout). Then Hinglish WhatsApp reply to client.
 
 ## Done earlier this session
 - Fixed "Duplicate value" (stale users index): migration `fix:user-indexes` +

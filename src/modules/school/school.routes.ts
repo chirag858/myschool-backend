@@ -16,16 +16,17 @@ import {
 } from './school.validation';
 
 /**
- * Mounted at /api/super-admin. Creation/deletion/status/module toggles stay
- * super_admin-only. The two plain listing reads (`/schools`, `/schools/list`)
- * are also opened to support_engineer — both the GPS Devices and School
- * Reports pages need a school picker for that role, which has no fixed
- * schoolId of its own (see transport-tracking/school-reports controllers).
+ * Mounted at /api/super-admin. Both platform roles (super_admin and
+ * support_engineer) have full school management — create, status, modules,
+ * delete — plus the plain listing reads the GPS Devices and School Reports
+ * pages need for their school picker. Neither role has a fixed schoolId; the
+ * controller does not tenant-scope these routes (see
+ * transport-tracking/school-reports controllers).
  */
 export const schoolRoutes = Router();
 
 const readRoles = requireRole('super_admin', 'support_engineer');
-const writeOnly = requireRole('super_admin');
+const writeOnly = requireRole('super_admin', 'support_engineer');
 
 schoolRoutes.use(authenticate);
 
