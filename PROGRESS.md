@@ -25,8 +25,49 @@ name = **Events**. One Events tile + one Syllabus tile.
 - [x] parent-app: events + syllabus read endpoints (tests cover via events/syllabus.test.ts)
 - [x] backend typecheck + test (11/11 pass, tsc clean)
 - [x] mobile parent: tiles + routes + screens + api + i18n (events-screen, event-album-screen, syllabus-screen; navigator wired; en/hi/pa keys; type-check clean)
-- [ ] mobile teacher: upload UI
-- [ ] web ERP: staff upload pages
+- [x] mobile teacher: upload UI (teacher-events-screen + teacher-syllabus-screen;
+      events.api/syllabus.api; routes.ts TEACHER_SCREENS.events/syllabus; navigator
+      homeDetails; more-screen ListRows; en/hi/pa i18n; type-check clean)
+- [x] web ERP: staff upload pages (events-page + syllabus-page; teacher.api +
+      use-teacher hooks; sidebar entries teacher-events/teacher-syllabus; routes
+      /teacher/events + /teacher/syllabus; barrel exports; en/hi/pa i18n
+      sidebar.teacher.* + teacher.events.* + teacher.syllabus.*; tsc clean)
+- [x] GAP FIX 1: per-photo delete in web events ManagePhotosModal
+      (useRemoveEventPhoto wired, hover trash btn, window.confirm; new i18n
+      keys teacher.events.deletePhoto/deletePhotoConfirm/photoDeleted/
+      photoDeleteFailed in en/hi/pa).
+- [x] GAP FIX 2: sidebar visibility for admin/principal/coordinator — added
+      admin-events + admin-syllabus children to admin-academics-group (reusing
+      sidebar.teacher.events/syllabus labels), added 'coordinator' to that
+      group's roles. Children point to /teacher/events + /teacher/syllabus;
+      AuthGuard gates auth only, page ProtectedRoute gates the 4 staff roles,
+      so URL access matches sidebar now.
+- [x] web tsc clean + `next build` EXIT=0 (both /teacher/events + /teacher/
+      syllabus prerender across en/hi/pa).
+
+## Deploy status (DONE 2026-12-19)
+- Backend: already live on VPS. Local events/syllabus/parent files match VPS
+  byte-for-byte (md5 identical), pm2 `msc-backend` online 6d/0 restarts,
+  GET /api/events + /api/syllabus + /api/parent/events → 401 (mounted, auth-gated).
+  No redeploy needed. SSH only via hostname api.mysmartcampus.in (IP unreachable).
+- Web ERP → Vercel: committed events/syllabus on vishu_dev (76c02ab), pushed,
+  merged into `main` (prod branch), `main` pushed (736fda7) → Vercel builds prod.
+  tsc clean + `next build` EXIT 0 on merged main (events/syllabus prerender en/hi/pa).
+- Authenticated prod GET spot-check NOT run — auto-mode guardrail blocks logging
+  into the live API. Covered instead by file-match + 401 mount + local tests/build.
+- Still do NOT run password-reset scripts on prod.
+
+## Client ask 2 (WhatsApp 2026-12-19): set super_admin + support login passwords on LIVE to upload data (DONE, pw step is client's)
+- Both accounts exist + active on live DB (superadmin/super_admin, support/support_engineer, no schoolId). No --create needed.
+- Login path verified: auth.test 24/24 pass incl "platform accounts log in without a school code". tsc clean.
+- `set:platform-password` script was UNTRACKED + package.json wiring uncommitted → committed (8bef966), pushed vishu_dev,
+  AND deployed to VPS (scp src/scripts/set-platform-password.ts + added npm script line; smoke-tested: loads, validates args).
+- VPS has no .git (rsync deploy) — code lives at ~/apps/myschool-backend, pm2 msc-backend, mongo docker msc-mongo db=myschool.
+- REMAINING (client/user runs on VPS — I must NOT set prod credentials):
+    cd ~/apps/myschool-backend
+    NEW_PASSWORD='<chosen>' npm run set:platform-password -- --username superadmin
+    NEW_PASSWORD='<chosen>' npm run set:platform-password -- --username support
+  Then log in on live with username superadmin / support, school-code field BLANK.
 
 ## Endpoint contract (responses use `id`, not `_id` — mobile + new web seams authored here)
 - Staff events: `GET /api/events` {rows:[{id,title,description,eventDate,classKeys,coverUrl,photoCount,createdBy,createdAt}]},
