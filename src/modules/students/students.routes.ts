@@ -22,6 +22,7 @@ import {
   idParam,
   studentsQuerySchema,
   updateHouseSchema,
+  updateStudentSchema,
 } from './students.validation';
 
 /**
@@ -172,6 +173,22 @@ studentsRoutes.get(
   requireRole(...ACADEMIC_ADMIN_ROLES, 'accountant', 'receptionist'),
   validate({ params: idParam }),
   asyncHandler(studentsController.profile),
+);
+// Edit a student's details (incl. parent phone numbers / fix a wrong upload).
+// Same roles as create (receptionist manages admissions/corrections).
+studentsRoutes.patch(
+  '/:id',
+  requireRole('school_admin', 'principal', 'coordinator', 'receptionist'),
+  validate({ params: idParam, body: updateStudentSchema }),
+  asyncHandler(studentsController.update),
+);
+// Delete a student record (wrong/duplicate admission). Academic-admin only —
+// more destructive than an edit, so not opened to receptionist.
+studentsRoutes.delete(
+  '/:id',
+  adminGate,
+  validate({ params: idParam }),
+  asyncHandler(studentsController.remove),
 );
 // Parent login credentials (auto-created at student admission). Same roles
 // that can create/edit a student manage the linked parent account.

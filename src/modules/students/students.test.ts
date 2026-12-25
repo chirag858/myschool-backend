@@ -737,4 +737,104 @@ describe("Students API", () => {
       ).status,
     ).toBe(403);
   });
+
+  it("PATCH /students/:id edits details incl. parent phone, keeps denormalised mirrors in sync", async () => {
+    const created = await request(app)
+      .post("/api/students")
+      .set(auth(admin))
+      .send({
+        admissionType: "new",
+        admittedAt: "2025-08-01",
+        className: "5",
+        section: "A",
+        name: "Edit Me",
+        gender: "male",
+        house: "BLUE",
+        admissionNumber: "ADM-2026-880",
+        parents: { fatherName: "Old Dad", fatherMobile: "9990001111" },
+      });
+    const id = created.body.id as string;
+
+    const res = await request(app)
+      .patch(`/api/students/${id}`)
+      .set(auth(admin))
+      .send({
+        name: "Edited Name",
+        section: "B",
+        parents: { fatherName: "New Dad", fatherMobile: "9990009999" },
+      });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      id,
+      name: "Edited Name",
+      section: "B",
+      classKey: "5-B",
+      parents: expect.objectContaining({ fatherMobile: "9990009999" }),
+    });
+
+    const doc = await StudentModel.findById(id).lean();
+    expect(doc?.mobile).toBe("9990009999");
+    expect(doc?.fatherName).toBe("New Dad");
+    expect(doc?.classKey).toBe("5-B");
+  });
+
+  it("PATCH /students/:id — tenant isolation (404 across schools), role gate (403), validation (400)", async () => {
+    const list = await request(app).get("/api/students").set(auth(admin));
+    const id = list.body.rows[0].id as string;
+
+    // Teacher cannot edit.
+    const teacher = await token("teacher");
+    expect(
+      (await request(app).patch(`/api/students/${id}`).set(auth(teacher)).send({ name: "Nope" })).status,
+    ).toBe(403);
+
+    // Invalid mobile → 400.
+    expect(
+      (await request(app).patch(`/api/students/${id}`).set(auth(admin)).send({ parents: { fatherMobile: "123" } })).status,
+    ).toBe(400);
+
+    // A valid id that is not in this school's scope → 404 (tenant-scoped query).
+    expect(
+      (
+        await request(app)
+          .patch(`/api/students/0123456789abcdef01234567`)
+          .set(auth(admin))
+          .send({ name: "Ghost" })
+      ).status,
+    ).toBe(404);
+  });
+
+  it("DELETE /students/:id removes the record; academic-admin only; 404 for missing", async () => {
+    const created = await request(app)
+      .post("/api/students")
+      .set(auth(admin))
+      .send({
+        admissionType: "new",
+        admittedAt: "2025-08-01",
+        className: "5",
+        section: "A",
+        name: "Delete Me",
+        gender: "female",
+        house: "RED",
+        admissionNumber: "ADM-2026-881",
+      });
+    const id = created.body.id as string;
+
+    // Receptionist is NOT allowed to delete.
+    const reception = await token("receptionist");
+    expect(
+      (await request(app).delete(`/api/students/${id}`).set(auth(reception))).status,
+    ).toBe(403);
+
+    // Academic admin deletes.
+    expect(
+      (await request(app).delete(`/api/students/${id}`).set(auth(admin))).status,
+    ).toBe(204);
+    expect(await StudentModel.findById(id).lean()).toBeNull();
+
+    // Second delete → 404.
+    expect(
+      (await request(app).delete(`/api/students/${id}`).set(auth(admin))).status,
+    ).toBe(404);
+  });
 });

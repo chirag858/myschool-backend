@@ -627,6 +627,99 @@ export const studentsService = {
     return { id: String(doc._id), house: doc.house };
   },
 
+  /**
+   * Generic student-details edit (partial). Only the keys present in
+   * `payload` are written; everything else is left as-is. Keeps the
+   * denormalised `fatherName`/`mobile`/`className`/`section`/`classKey`
+   * mirror fields in sync when their source fields change.
+   *
+   * Parent-login handling is deliberately conservative: if a contact mobile
+   * is edited onto a student that has no linked parent account yet, we
+   * create/link one (best-effort, never fails the edit). We do NOT rewrite
+   * an existing parent account's username/mobile here — that would risk
+   * breaking a working parent login and is handled by the explicit
+   * reset-parent-credentials action instead.
+   */
+  async update(schoolId: string, studentId: string, payload: Record<string, unknown>) {
+    const existing = await StudentModel.findOne({ _id: studentId, schoolId });
+    if (!existing) throw ApiError.notFound('Student not found');
+
+    const set: Record<string, unknown> = {};
+    const passthrough = [
+      'rollNumber', 'name', 'photoUrl', 'admissionType', 'sessionLabel',
+      'dateOfBirth', 'gender', 'house', 'bloodGroup', 'religion', 'caste',
+      'category', 'nationality', 'aadhaar', 'aparId', 'currentAddress',
+      'permanentAddress', 'permanentSameAsCurrent', 'previousAcademic',
+    ];
+    for (const key of passthrough) {
+      if (payload[key] !== undefined) set[key] = payload[key];
+    }
+
+    if (payload.admittedAt !== undefined) set.admittedAt = new Date(String(payload.admittedAt));
+
+    // Admission number: fix a wrong upload. Guard uniqueness within the school.
+    if (payload.admissionNumber !== undefined) {
+      const admissionNumber = String(payload.admissionNumber);
+      if (admissionNumber !== existing.admissionNumber) {
+        const clash = await StudentModel.exists({ schoolId, admissionNumber, _id: { $ne: studentId } });
+        if (clash) throw ApiError.conflict('Admission number already in use');
+        set.admissionNumber = admissionNumber;
+      }
+    }
+
+    // Class/section change keeps the derived classKey mirror in sync.
+    if (payload.className !== undefined || payload.section !== undefined) {
+      const className = payload.className !== undefined ? String(payload.className) : existing.className;
+      const section = payload.section !== undefined ? String(payload.section) : existing.section;
+      set.className = className;
+      set.section = section;
+      set.classKey = `${className}-${section}`;
+    }
+
+    // Parents edit (incl. phone-number change) refreshes the denormalised
+    // fatherName/mobile mirror used by list search and parent-login linking.
+    let newMobile: string | undefined;
+    if (payload.parents !== undefined) {
+      const parents = payload.parents as Record<string, unknown>;
+      set.parents = parents;
+      set.fatherName = parents.fatherName ?? '';
+      newMobile = String(parents.fatherMobile ?? parents.motherMobile ?? parents.guardianMobile ?? '');
+      set.mobile = newMobile;
+    }
+
+    const doc = await StudentModel.findOneAndUpdate(
+      { _id: studentId, schoolId },
+      { $set: set },
+      { new: true, runValidators: true },
+    );
+    if (!doc) throw ApiError.notFound('Student not found');
+
+    // Create/link a parent login only when a contact number now exists and
+    // none was linked before. Never fatal to the edit.
+    if (newMobile && !doc.parentUserId) {
+      try {
+        const { parentUserId } = await createOrLinkParentAccount(schoolId, doc.name, newMobile);
+        doc.parentUserId = parentUserId as typeof doc.parentUserId;
+        await doc.save();
+      } catch (err) {
+        logger.error({ err, studentId: String(doc._id), schoolId }, 'parent-account link failed during student edit; student updated without a linked parent login');
+      }
+    }
+
+    return toProfile(doc.toObject() as unknown as Doc);
+  },
+
+  /**
+   * Hard-deletes a student record — the explicit path for a wrong/duplicate
+   * admission the school wants gone. The linked parent account is left
+   * untouched (it may belong to a sibling). Related academic records are
+   * not cascaded here; this targets freshly-created mistaken uploads.
+   */
+  async remove(schoolId: string, studentId: string) {
+    const doc = await StudentModel.findOneAndDelete({ _id: studentId, schoolId }).lean();
+    if (!doc) throw ApiError.notFound('Student not found');
+  },
+
   async getParentCredentials(schoolId: string, studentId: string) {
     const student = await StudentModel.findOne({ _id: studentId, schoolId }).lean();
     if (!student) throw ApiError.notFound('Student not found');

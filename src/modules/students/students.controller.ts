@@ -72,6 +72,13 @@ export const studentsController = {
     const { house } = req.body as { house: string };
     send(res, await studentsService.updateHouse(schoolId(req), String(req.params.id), house));
   },
+  async update(req: Request, res: Response) {
+    send(res, await studentsService.update(schoolId(req), String(req.params.id), req.body));
+  },
+  async remove(req: Request, res: Response) {
+    await studentsService.remove(schoolId(req), String(req.params.id));
+    res.status(204).end();
+  },
   async bulkImportPreview(req: MulterRequest, res: Response) {
     if (!req.file) throw ApiError.badRequest('No file uploaded (expected field "file")');
     send(res, await studentsService.parseImportFile(schoolId(req), req.file.buffer));

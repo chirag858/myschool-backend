@@ -96,6 +96,17 @@ export const createStudentSchema = z.object({
 
 export const updateHouseSchema = z.object({ house: z.enum(HOUSES) });
 
+// Generic student-details edit. Every field optional (partial update): the
+// controller/service only `$set`s the keys that are present, so an edit of
+// just the phone number leaves everything else untouched. Admission number is
+// editable too (to fix a wrong upload) but still shape-checked and
+// uniqueness-checked server-side. `documents` is managed by its own
+// endpoints, so it is omitted here.
+export const updateStudentSchema = createStudentSchema
+  .omit({ documents: true })
+  .partial()
+  .refine((v) => Object.keys(v).length > 0, 'No fields to update');
+
 // Bulk import commit — each row is already-validated/normalized data built
 // server-side by parseImportWorkbook (students.service.ts), carrying a
 // `__row` marker back for the per-row result list; `.passthrough()` keeps it.
